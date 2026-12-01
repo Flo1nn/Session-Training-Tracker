@@ -6,20 +6,17 @@ from datetime import date
 from database import DATABASE, GROUPS, SESSIONS, WEATHER, load_sessions, show_average
 
 MENU = """
-===== SPRINT TRAINING ANALYSER =====
-1. View all training sessions
-2. Average RPE by session type
-3. Sleep vs RPE
-4. Weather vs RPE
-5. Felt rating vs RPE
-6. View charts
-7. Filter sessions by type
-8. Add today's observation
-0. Exit"""
+Sprint Training Analyser
+
+  1  View training log          6  Show charts
+  2  Effort by session type     7  Filter by session type
+  3  Effort by sleep hours      8  Add today's observation
+  4  Effort by weather          0  Exit
+  5  Effort by felt rating"""
 
 
 def view_sessions(conn, session_type=None):
-    query = """SELECT date, session_type, duration_min, intensity_rpe,
+    query = """SELECT date, time, session_type, duration_min, intensity_rpe,
                       sleep_hours, felt_rating, weather
                FROM training_sessions"""
     if session_type is None:
@@ -27,9 +24,15 @@ def view_sessions(conn, session_type=None):
     else:
         rows = conn.execute(query + " WHERE session_type = ? ORDER BY date", (session_type,)).fetchall()
 
-    for row in rows:
-        print(row)
-    print("Total records:", len(rows))
+    title = "Training log" if session_type is None else f"Training log / {session_type}"
+    print(f"\n{title} ({len(rows)} records)")
+    if not rows:
+        print("No matching sessions.")
+        return
+    print(f"{'Date':10}  {'Start':5}  {'Session':11}  {'Min':>3}  {'RPE':>3}  {'Sleep h':>7}  {'Felt':>4}  Weather")
+    for day, start, session, minutes, rpe, sleep, felt, weather in rows:
+        print(f"{day:10}  {start or '—':5}  {session:11}  {minutes or '—':>3}  "
+              f"{rpe or '—':>3}  {sleep:>7g}  {felt:>4}  {weather}")
 
 
 def ask_session_type() -> str:
@@ -60,6 +63,8 @@ def add_today(conn):
     if input("Save this observation [y/N]? ").strip().lower() == "y":
         load_sessions(conn, row)
         print("Observation saved.")
+    else:
+        print("Entry cancelled.")
 
 
 def main():

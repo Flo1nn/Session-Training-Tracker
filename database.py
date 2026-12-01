@@ -120,9 +120,11 @@ def show_average(conn, choice: str) -> None:
                 WHERE intensity_rpe IS NOT NULL AND {column} IS NOT NULL
                 GROUP BY {column}
                 ORDER BY {order}"""
-    print(f"Average RPE by {column}")
+    labels = {"2": "Session type", "3": "Sleep (hours)", "4": "Weather", "5": "Felt (1–5)"}
+    print("\nPerceived effort by " + column.replace("_", " "))
+    print(f"{labels[choice]:<15}  {'Mean RPE / 10':>13}  {'Rated sessions':>14}")
     for group, average, count in conn.execute(query):
-        print(f"{group}: average RPE = {average}, sessions = {count}")
+        print(f"{group:<15}  {average:>13.2f}  {count:>14}")
 
 
 if __name__ == "__main__":
