@@ -1,9 +1,7 @@
 """Validate the sprint log and rebuild its SQLite query table."""
 
 import csv
-import os
 import sqlite3
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -52,63 +50,86 @@ def parse_row(row: dict) -> tuple:
     return row["date"], row["time"] or None, session, duration, rpe, sleep, felt, weather
 
 
-def sync_log(new_row=None) -> tuple[int, list[str]]:
-    """Serialize imports and additions. The CSV is the authoritative record."""
-    conn = sqlite3.connect(DATABASE)
+def read_csv() -> list:
+    with LOG.open(newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames != FIELDS:
+            raise ValueError("unexpected CSV header")
+        return list(reader)
+
+
+def save_csv(rows: list) -> None:
+    # Finish writing the new file before replacing the original log.
+    pending = LOG.with_suffix(".tmp")
     try:
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
-            with LOG.open(newline="", encoding="utf-8") as file:
-                reader = csv.DictReader(file)
-                if reader.fieldnames != FIELDS:
-                    raise ValueError("unexpected CSV header")
-                rows = list(reader)
-            if new_row is not None:
-                if any(row["date"] == new_row["date"] for row in rows):
-                    raise ValueError("this daily log already has an entry for today")
-                rows.append(new_row)
-            records, warnings = [], []
-            for line, row in enumerate(rows, start=2):
-                try:
-                    record = parse_row(row)
-                except ValueError as exc:
-                    raise ValueError(f"CSV line {line}: {exc}") from exc
-                if record[2] != "rest" and record[4] is None:
-                    warnings.append(f"{record[0]}: missing training RPE; excluded from RPE comparisons")
-                records.append(record)
-            conn.execute("""CREATE TABLE IF NOT EXISTS training_sessions (
-                id INTEGER PRIMARY KEY, date TEXT NOT NULL, time TEXT,
-                session_type TEXT NOT NULL, duration_min INTEGER, intensity_rpe INTEGER,
-                sleep_hours REAL, felt_rating INTEGER, weather TEXT)""")
-            conn.execute("DELETE FROM training_sessions")
-            conn.executemany("""INSERT INTO training_sessions
-                (id,date,time,session_type,duration_min,intensity_rpe,sleep_hours,felt_rating,weather)
-                VALUES (?,?,?,?,?,?,?,?,?)""", ((i, *r) for i, r in enumerate(records, 1)))
-            if new_row is not None:
-                # Replace the CSV atomically. A fresh launch always rebuilds SQLite from it.
-                with tempfile.NamedTemporaryFile(dir=LOG.parent, delete=False) as temp:
-                    path = Path(temp.name)
-                try:
-                    with path.open("w", newline="", encoding="utf-8") as file:
-                        writer = csv.DictWriter(file, FIELDS, lineterminator="\n")
-                        writer.writeheader()
-                        writer.writerows(rows)
-                    os.replace(path, LOG)
-                finally:
-                    path.unlink(missing_ok=True)
-        return len(records), warnings
+        with pending.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        pending.replace(LOG)
     finally:
-        conn.close()
+        pending.unlink(missing_ok=True)
+
+
+def load_sessions(conn, new_row=None) -> int:
+    """Read the CSV, validate each day and load it into SQLite."""
+    with conn:
+        # Only one copy of the menu can update the log at a time.
+        conn.execute("BEGIN IMMEDIATE")
+        rows = read_csv()
+        if new_row is not None:
+            for row in rows:
+                if row["date"] == new_row["date"]:
+                    raise ValueError("An entry for today already exists.")
+            rows.append(new_row)
+
+        conn.execute("""CREATE TABLE IF NOT EXISTS training_sessions (
+            id INTEGER PRIMARY KEY, date TEXT NOT NULL, time TEXT,
+            session_type TEXT NOT NULL, duration_min INTEGER, intensity_rpe INTEGER,
+            sleep_hours REAL, felt_rating INTEGER, weather TEXT)""")
+        conn.execute("DELETE FROM training_sessions")
+        for line, row in enumerate(rows, start=2):
+            try:
+                values = parse_row(row)
+            except ValueError as error:
+                raise ValueError(f"CSV line {line}: {error}") from error
+            conn.execute("""INSERT INTO training_sessions
+                (id, date, time, session_type, duration_min, intensity_rpe,
+                 sleep_hours, felt_rating, weather)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", (line - 1,) + values)
+            if row["session_type"].strip().lower() != "rest" and not row["intensity_rpe"].strip():
+                print(f"{row['date']}: missing training RPE; excluded from RPE comparisons")
+        if new_row is not None:
+            save_csv(rows)
+    return len(rows)
+
+
+# Menu choices map to fixed SQL column names and sort orders.
+GROUPS = {
+    "2": ("session_type", "average DESC"),
+    "3": ("sleep_hours", "sleep_hours"),
+    "4": ("weather", "average DESC"),
+    "5": ("felt_rating", "felt_rating"),
+}
+
+
+def show_average(conn, choice: str) -> None:
+    column, order = GROUPS[choice]
+    query = f"""SELECT {column}, ROUND(AVG(intensity_rpe), 2) AS average, COUNT(*)
+                FROM training_sessions
+                WHERE intensity_rpe IS NOT NULL AND {column} IS NOT NULL
+                GROUP BY {column}
+                ORDER BY {order}"""
+    print(f"Average RPE by {column}")
+    for group, average, count in conn.execute(query):
+        print(f"{group}: average RPE = {average}, sessions = {count}")
 
 
 if __name__ == "__main__":
-    try:
-        total, notes = sync_log()
-        print(f"Total records in database: {total}")
-        for note in notes:
-            print(note)
-        from menu import average_rpe_by_session, sleep_vs_rpe, weather_vs_rpe, felt_vs_rpe
-        for query in (average_rpe_by_session, sleep_vs_rpe, weather_vs_rpe, felt_vs_rpe):
-            query()
-    except (ValueError, sqlite3.Error, OSError) as exc:
-        raise SystemExit(str(exc))
+    with sqlite3.connect(DATABASE) as connection:
+        try:
+            print("Total records in database:", load_sessions(connection))
+            for choice in GROUPS:
+                show_average(connection, choice)
+        except (ValueError, sqlite3.Error, OSError) as error:
+            raise SystemExit(str(error))

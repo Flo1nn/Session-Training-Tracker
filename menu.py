@@ -1,287 +1,95 @@
+"""Start the sprint training analyser with python3 menu.py."""
 
 import sqlite3
 from datetime import date
-from database import DATABASE, ROOT, SESSIONS, WEATHER, sync_log
-import subprocess
-import sys
+
+from database import DATABASE, GROUPS, SESSIONS, WEATHER, load_sessions, show_average
+
+MENU = """
+===== SPRINT TRAINING ANALYSER =====
+1. View all training sessions
+2. Average RPE by session type
+3. Sleep vs RPE
+4. Weather vs RPE
+5. Felt rating vs RPE
+6. View charts
+7. Filter sessions by type
+8. Add today's observation
+0. Exit"""
 
 
+def view_sessions(conn, session_type=None):
+    query = """SELECT date, session_type, duration_min, intensity_rpe,
+                      sleep_hours, felt_rating, weather
+               FROM training_sessions"""
+    if session_type is None:
+        rows = conn.execute(query + " ORDER BY date").fetchall()
+    else:
+        rows = conn.execute(query + " WHERE session_type = ? ORDER BY date", (session_type,)).fetchall()
+
+    for row in rows:
+        print(row)
+    print("Total records:", len(rows))
 
 
-# --------------------------------
-# Display Main Menu
-# --------------------------------
-
-def display_menu():
-    print("\n===== SPRINT TRAINING ANALYSER =====")
-    print("1. View all training sessions")
-    print("2. Average RPE by session type")
-    print("3. Sleep vs RPE")
-    print("4. Weather vs RPE")
-    print("5. Felt rating vs RPE")
-    print("6. View charts")
-    print("7. Filter sessions by type")
-    print("8. Add today's observation")
-    print("0. Exit")
-
-
-# --------------------------------
-# Option 1: View All Sessions
-# --------------------------------
-
-def view_sessions(session_type=None):
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT date, session_type, duration_min,
-               intensity_rpe, sleep_hours, felt_rating, weather
-        FROM training_sessions
-        WHERE (? IS NULL OR session_type = ?)
-        ORDER BY date ASC
-    """, (session_type, session_type))
-
-    sessions = cursor.fetchall()
-
-    print("\n===== ALL TRAINING SESSIONS =====")
-
-    for session in sessions:
-        print(session)
-
-    print(f"\nTotal records: {len(sessions)}")
-
-    conn.close()
-
-
-# --------------------------------
-# Option 2: Average RPE by Session
-# --------------------------------
-
-def average_rpe_by_session():
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT session_type,
-               ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-               COUNT(*) AS total_sessions
-        FROM training_sessions
-        WHERE intensity_rpe IS NOT NULL
-        GROUP BY session_type
-        ORDER BY avg_rpe DESC
-    """)
-
-    results = cursor.fetchall()
-
-    print("\n===== AVERAGE RPE BY SESSION TYPE =====")
-
-    for session_type, avg_rpe, total in results:
-        print(
-            f"{session_type}: "
-            f"Average RPE = {avg_rpe}, "
-            f"Sessions = {total}"
-        )
-
-    conn.close()
-
-
-# --------------------------------
-# Option 3: Sleep vs RPE
-# --------------------------------
-
-def sleep_vs_rpe():
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT sleep_hours,
-               ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-               COUNT(*) AS total_sessions
-        FROM training_sessions
-        WHERE intensity_rpe IS NOT NULL
-          AND sleep_hours IS NOT NULL
-        GROUP BY sleep_hours
-        ORDER BY sleep_hours ASC
-    """)
-
-    results = cursor.fetchall()
-
-    print("\n===== SLEEP VS RPE =====")
-
-    for sleep, avg_rpe, total in results:
-        print(
-            f"Sleep: {sleep} hours | "
-            f"Average RPE: {avg_rpe} | "
-            f"Sessions: {total}"
-        )
-
-    conn.close()
-
-
-# --------------------------------
-# Option 4: Weather vs RPE
-# --------------------------------
-
-def weather_vs_rpe():
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT weather,
-               ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-               COUNT(*) AS total_sessions
-        FROM training_sessions
-        WHERE intensity_rpe IS NOT NULL
-          AND weather IS NOT NULL
-        GROUP BY weather
-        ORDER BY avg_rpe DESC
-    """)
-
-    results = cursor.fetchall()
-
-    print("\n===== WEATHER VS RPE =====")
-
-    for weather, avg_rpe, total in results:
-        print(
-            f"Weather: {weather} | "
-            f"Average RPE: {avg_rpe} | "
-            f"Sessions: {total}"
-        )
-
-    conn.close()
-
-
-# --------------------------------
-# Option 5: Felt Rating vs RPE
-# --------------------------------
-
-def felt_vs_rpe():
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT felt_rating,
-               ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-               COUNT(*) AS total_sessions
-        FROM training_sessions
-        WHERE intensity_rpe IS NOT NULL
-          AND felt_rating IS NOT NULL
-        GROUP BY felt_rating
-        ORDER BY felt_rating ASC
-    """)
-
-    results = cursor.fetchall()
-
-    print("\n===== FELT RATING VS RPE =====")
-
-    for felt, avg_rpe, total in results:
-        print(
-            f"Felt Rating: {felt}/5 | "
-            f"Average RPE: {avg_rpe} | "
-            f"Sessions: {total}"
-        )
-
-    conn.close()
-
-
-# --------------------------------
-# Option 6: Display Charts
-# --------------------------------
-
-def view_charts():
-    print("\n===== GENERATING CHARTS =====")
-
-    # Run the existing analysis.py script
-    subprocess.run(
-        [sys.executable, str(ROOT / "analysis.py")],
-        check=True
-    )
-
-    print("\nCharts generated and saved in charts/")
-
-
-# --------------------------------
-# Main Program
-# --------------------------------
-
-def add_today() -> None:
-    """Collect one observed day and save it after validation and confirmation."""
-    day = date.today().isoformat()
-    with sqlite3.connect(DATABASE) as conn:
-        if conn.execute("SELECT 1 FROM training_sessions WHERE date = ?", (day,)).fetchone():
-            print(f"An entry for {day} already exists.")
-            return
+def ask_session_type() -> str:
     session = input(f"Session type ({', '.join(SESSIONS)}): ").strip().lower()
-    rest = session == "rest"
-    row = dict(date=day, session_type=session,
-               time="" if rest else input("Start time HH:MM (optional): "),
-               duration_min="" if rest else input("Duration in minutes: "),
-               intensity_rpe="" if rest else input("RPE 1-10 (blank if unrecorded): "),
-               sleep_hours=input("Sleep hours: "), felt_rating=input("Felt rating 1-5: "),
-               weather=input(f"Weather ({', '.join(WEATHER)}): "))
-    if input(f"Save {row} [y/N]? ").strip().lower() == "y":
-        try:
-            _, notes = sync_log(row)
-            print("Observation saved.")
-            for note in notes:
-                print(note)
-        except (ValueError, OSError, sqlite3.Error) as exc:
-            print(f"Could not save: {exc}")
+    if session not in SESSIONS:
+        raise ValueError("Unknown session type.")
+    return session
+
+
+def add_today(conn):
+    today = date.today().isoformat()
+    exists = conn.execute("SELECT id FROM training_sessions WHERE date = ?", (today,)).fetchone()
+    if exists:
+        print(f"An entry for {today} already exists.")
+        return
+
+    row = {"date": today, "session_type": ask_session_type(),
+           "time": "", "duration_min": "", "intensity_rpe": ""}
+    if row["session_type"] != "rest":
+        row["time"] = input("Start time HH:MM (optional): ")
+        row["duration_min"] = input("Duration in minutes: ")
+        row["intensity_rpe"] = input("RPE 1-10 (blank if unrecorded): ")
+    row["sleep_hours"] = input("Sleep hours: ")
+    row["felt_rating"] = input("Felt rating 1-5: ")
+    row["weather"] = input(f"Weather ({', '.join(WEATHER)}): ")
+    for key, value in row.items():
+        print(f"{key}: {value}")
+    if input("Save this observation [y/N]? ").strip().lower() == "y":
+        load_sessions(conn, row)
+        print("Observation saved.")
 
 
 def main():
-
-    try:
-        _, notes = sync_log()
-        for note in notes:
-            print(note)
-    except (ValueError, OSError, sqlite3.Error) as exc:
-        print(f"Unable to load training log: {exc}")
-        return
-
-    while True:
-        display_menu()
-
-        choice = input("\nEnter your choice: ").strip()
-
-        if choice == "0":
-            print("Exiting Sprint Training Analyser...")
-            break
-
-        elif choice == "1":
-            view_sessions()
-
-        elif choice == "2":
-            average_rpe_by_session()
-
-        elif choice == "3":
-            sleep_vs_rpe()
-
-        elif choice == "4":
-            weather_vs_rpe()
-
-        elif choice == "5":
-            felt_vs_rpe()
-
-        elif choice == "6":
+    with sqlite3.connect(DATABASE) as conn:
+        load_sessions(conn)
+        while True:
+            print(MENU)
+            choice = input("Enter your choice: ").strip()
             try:
-                view_charts()
-            except subprocess.CalledProcessError:
-                print("Chart generation failed. Check the dependencies in the README.")
-
-        elif choice == "7":
-            session = input(f"Session type ({', '.join(SESSIONS)}): ").strip().lower()
-            if session in SESSIONS:
-                view_sessions(session)
-            else:
-                print("Unknown session type.")
-
-        elif choice == "8":
-            add_today()
-
-        else:
-            print("Invalid choice. Please enter a number from 0 to 8.")
+                if choice == "0":
+                    return
+                elif choice == "1":
+                    view_sessions(conn)
+                elif choice in GROUPS:
+                    show_average(conn, choice)
+                elif choice == "6":
+                    from analysis import show_charts
+                    show_charts(conn)
+                elif choice == "7":
+                    view_sessions(conn, ask_session_type())
+                elif choice == "8":
+                    add_today(conn)
+                else:
+                    print("Invalid choice. Please enter a number from 0 to 8.")
+            except (ValueError, OSError, sqlite3.Error, ImportError) as error:
+                print(error)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, sqlite3.Error) as error:
+        raise SystemExit(f"Unable to load training log: {error}")

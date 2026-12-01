@@ -36,15 +36,16 @@ def plot_felt(frame: pd.DataFrame):
     return fig
 
 
-def main() -> None:
-    with sqlite3.connect(DATABASE) as conn:
-        frame = pd.read_sql_query("SELECT * FROM training_sessions", conn)
+def show_charts(conn) -> None:
+    """Load the sessions into pandas and chart the three research questions."""
+    frame = pd.read_sql_query("SELECT * FROM training_sessions", conn)
     charts = ROOT / "charts"
     charts.mkdir(exist_ok=True)
     sleep = rpe_summary(frame, "sleep_hours")
     weather = rpe_summary(frame, "weather")
     print("Gym sessions grouped by sleep hours")
-    print(rpe_summary(frame[frame["session_type"] == "gym"], "sleep_hours").round(2))
+    gym = frame[frame["session_type"] == "gym"]
+    print(rpe_summary(gym, "sleep_hours").round(2))
     figures = {
         "sleep_vs_rpe": plot_means(sleep, "Hours slept", "Sleep before training and perceived effort"),
         "weather_vs_rpe": plot_means(weather, "Weather", "Weather and perceived effort"),
@@ -57,4 +58,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with sqlite3.connect(DATABASE) as connection:
+        show_charts(connection)
