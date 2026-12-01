@@ -1,52 +1,77 @@
-# Data Centric Programming Assignment 2026
+# Sprint Training Analyser
 
-- [Assignment Brief](dataset_assignment.md)
+I'm training towards running sub-11 seconds in the 100m and preparing for the indoor season with TUD and Raheny Shamrocks. This daily log compares sleep, weather and how I felt before training with the effort I recorded afterwards. [Assignment brief](dataset_assignment.md)
 
-# Questions
+## Questions
 
-1. Does more sleep the night before make a session feel easier (lower RPE)?
-2. Do certain weather conditions affect how hard a session feels or how I perform?
-3. Does how I rate my own feeling before a session match how intense it actually turns out?
+1. Does more sleep the night before correspond to a session feeling easier?
+2. How does perceived effort vary across weather conditions?
+3. Does a better pre-session felt rating correspond to lower perceived exertion?
 
-# Data Dictionary
+## Data dictionary
 
-| Column | Type | Unit / Format | How I measure it |
+| Column | Type | Units or values | Meaning |
 |---|---|---|---|
-| date | date | YYYY-MM-DD | Day of the session |
-| time | time | HH:MM | Time session started |
-| session_type | categorical | up-backs / gym / sled / flys / hills / rest | What kind of training it was |
-| duration_min | numeric | minutes | How long the session lasted |
-| intensity_rpe | numeric | 1-10 | Rate of Perceived Exertion, how hard it felt |
-| sleep_hours | numeric | hours | Hours slept the night before |
-| felt_rating | categorical | 1-5 | How I felt overall |
-| weather | categorical | sunny / rain / cloudy / cold / windy | Conditions at time of session |
+| date | Date | YYYY-MM-DD | Calendar day of the observation, including rest days |
+| time | Optional time | HH:MM | Session start in local time |
+| session_type | Category | blocks, flys, gym, hills, rest, sled pulls, sled/blocks, up-backs | Type of training recorded that day |
+| duration_min | Integer | Minutes | Session length, blank on rest days |
+| intensity_rpe | Integer | 1–10 | Self-rated perceived exertion. Higher means harder. Blank on rest days or when unrecorded |
+| sleep_hours | Decimal | Hours | Sleep the night before the logged day |
+| felt_rating | Ordered rating | 1–5 | How I felt before training, or how I felt that day on rest days. Higher means better |
+| weather | Category | warm, cold, rain | Weather label recorded for the day |
 
-# Description of the project
+## Instructions for use
 
-I'm training towards running sub-11 seconds in the 100m and preparing for the indoor season with TUD and Raheny Shamrocks, so I'm tracking my training sessions to see what actually affects how I perform and recover. My sessions include up-backs, gym work, sled pulls, flys, and hill sessions through the week.
+From the repository folder, create an environment and start the menu.
 
-# Instructions for use
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python menu.py
+```
 
-# How it works:
+Choose **1** to see all days, **2–5** to compare group averages, **6** to generate charts, **7** to filter by session type or **8** to record today's observation. Option **0** exits. On a headless machine, use `MPLBACKEND=Agg python menu.py` to save the charts to disk.
 
-# Findings
+![Sprint Training Analyser menu and blocks filter results](images/menu-example.png)
 
-# List of files in the project
+## How it works
 
-| Files | Source |
-|-----------|-----------|
-| main.py | Self written |
-| test.py | Modified from [reference]() |
-| test.py | From [reference]() |
+The menu validates the CSV and refreshes the SQLite table on startup. Running `python database.py` also rebuilds the table and prints the SQL summaries. The SQL queries filter out missing RPE, group by the selected attribute and report the mean and number of rated sessions. The charts use pandas to read the same table. Running `python analysis.py` regenerates them directly after loading the database.
 
-# References
-* Item 1
-* Item 2
+Adding an observation validates it and asks for confirmation. A successful save updates the CSV and SQLite. A second entry for today is refused because this project tracks one row per day. Invalid values stop an import and identify the affected CSV line. A missing training RPE produces a warning and leaves the other measurements available.
 
-# What I am most proud of in the assignment
+## Findings
 
-Bla bla bla
+From 1 November to 1 December 2026 the CSV contains **31 days**. Nine are rest days. Of 22 training sessions, 21 have a recorded RPE. The 26 November gym session has a duration and felt rating but no RPE.
 
-# What I learned
+| Question | Results for sessions with a recorded RPE | Interpretation |
+|---|---|---|
+| Sleep | Mean RPE after 7 hours was 7.67 (6 sessions), after 7.5 hours 7.00 (2), after 8 hours 6.17 (12), and after 9 hours 8.00 (1). | The 8-hour group averaged 1.50 points below the 7-hour group. Within gym sessions the corresponding means were 5.57 (7) and 8.00 (1). One 7-hour gym session gives too little evidence to isolate sleep from the planned workout. |
+| Weather | Warm days averaged 6.88 (8), cold days 6.78 (9) and rainy days 6.50 (4). | The largest difference was 0.38 points. The comparison mixes gym and track sessions. These ratings measure perceived effort. Sprint times would be needed to answer a question about speed. |
+| Pre-session feeling | Felt ratings of 3, 4 and 5 corresponded to mean RPEs of 7.60 (5), 6.67 (9) and 5.80 (5). Ratings 1 and 2 had one session each. | Among the three most frequent ratings, feeling better before training went with lower perceived effort. The two lowest ratings have too few observations to establish a consistent pattern across the whole scale. |
 
-Bla bla bla
+The 1 December pre-race gym session lasted 30 minutes and had an RPE of 1. It is included in all reported results. As a sensitivity check, omitting just that session raises the 8-hour mean from 6.17 to 6.64. The training plan helps explain why sessions following similar sleep can feel very different.
+
+![Mean perceived exertion grouped by hours slept](charts/sleep_vs_rpe.png)
+
+[Weather comparison](charts/weather_vs_rpe.png) · [Pre-session feeling and RPE](charts/felt_vs_rpe.png)
+
+## Collection record and limitations
+
+The CSV has one dated row for every day in the period. Its visible GitHub updates occurred on 1, 16, 23 and 24 November and 1 December. Those dates establish when batches reached the repository. The log preserves the missing gym RPE and the distinction between rest and training. A comparison of perceived effort across one athlete's training month cannot establish causation.
+
+## Project files and references
+
+| File | Purpose |
+|---|---|
+| data/sprint_log.csv | Source observations |
+| database.py | CSV validation, SQLite loading and persistence |
+| sprint_data.db | Queryable SQLite copy of the log |
+| menu.py | Interactive exploration and daily entry |
+| analysis.py | Grouped pandas analysis and matplotlib figures |
+| charts/ | Three generated figures |
+| requirements.txt | Python dependencies |
+
+The assignment supplies the project brief and README structure. Software documentation for the libraries used is available for [SQLite in Python](https://docs.python.org/3/library/sqlite3.html), [pandas GroupBy](https://pandas.pydata.org/docs/user_guide/groupby.html) and [matplotlib](https://matplotlib.org/stable/users/index.html).

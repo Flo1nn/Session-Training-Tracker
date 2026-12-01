@@ -1,177 +1,114 @@
-import sqlite3
+"""Validate the sprint log and rebuild its SQLite query table."""
+
 import csv
+import os
+import sqlite3
+import tempfile
+from datetime import datetime
+from pathlib import Path
 
-conn = sqlite3.connect("sprint_data.db")
-cursor = conn.cursor()
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS training_sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    date TEXT NOT NULL,
-    time TEXT,
-    session_type TEXT NOT NULL,
-    duration_min INTEGER,
-    intensity_rpe INTEGER,
-    sleep_hours REAL,
-    felt_rating INTEGER,
-    weather TEXT
-)
-""")
-cursor.execute("DELETE FROM training_sessions")
-
-with open("data/sprint_log.csv","r") as file:
-    reader = csv.DictReader(file)
-
-    for row in reader:
-        cursor.execute("""
-            INSERT INTO training_sessions (
-                date, time, session_type, duration_min,
-                intensity_rpe, sleep_hours, felt_rating, weather
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            row["date"],
-            row["time"],
-            row["session_type"],
-            int(row["duration_min"]) if row["duration_min"] else None,
-            int(row["intensity_rpe"]) if row["intensity_rpe"] else None,
-            float(row["sleep_hours"]) if row["sleep_hours"] else None,
-            int(row["felt_rating"]) if row["felt_rating"] else None,
-            row["weather"]
-        ))
+ROOT = Path(__file__).resolve().parent
+DATABASE = ROOT / "sprint_data.db"
+LOG = ROOT / "data/sprint_log.csv"
+FIELDS = "date time session_type duration_min intensity_rpe sleep_hours felt_rating weather".split()
+SESSIONS = ("blocks", "flys", "gym", "hills", "rest", "sled pulls", "sled/blocks", "up-backs")
+WEATHER = ("warm", "cold", "rain")
 
 
-conn.commit()
-
-cursor.execute("SELECT COUNT(*) FROM training_sessions")
-total = cursor.fetchone()[0]
-
-print(f"Total records in database: {total}")
-
-
-cursor.execute("""
-    SELECT date, intensity_rpe
-    FROM training_sessions
-    WHERE intensity_rpe < 1 OR intensity_rpe > 10
-""")
-
-invalid_rpe = cursor.fetchall()
-
-print("Invalid RPE records:", invalid_rpe)
-
-# Check sleep hours (0–24)
-cursor.execute("""
-    SELECT date, sleep_hours
-    FROM training_sessions
-    WHERE sleep_hours IS NULL
-       OR sleep_hours < 0
-       OR sleep_hours > 24
-""")
-
-invalid_sleep = cursor.fetchall()
-print("Invalid sleep records:", invalid_sleep)
+def number(row, field, convert, low, high, optional=False):
+    value = row[field]
+    if optional and not value:
+        return None
+    try:
+        result = convert(value)
+    except ValueError:
+        raise ValueError(f"{field} needs a number") from None
+    if not low <= result <= high:
+        raise ValueError(f"{field} must be between {low} and {high}")
+    return result
 
 
-# Check felt rating (1–5)
-cursor.execute("""
-    SELECT date, felt_rating
-    FROM training_sessions
-    WHERE felt_rating IS NULL
-       OR felt_rating < 1
-       OR felt_rating > 5
-""")
-
-invalid_felt = cursor.fetchall()
-print("Invalid felt ratings:", invalid_felt)
-
-cursor.execute("""
-    SELECT date, weather
-    FROM training_sessions
-    WHERE weather IS NULL
-       OR weather NOT IN ('warm', 'cold', 'rain')
-""")
-
-invalid_weather = cursor.fetchall()
-print("Invalid weather records:", invalid_weather)
-
-cursor.execute("""
-    SELECT date, session_type
-    FROM training_sessions
-    WHERE session_type NOT IN (
-        'rest', 'gym', 'flys', 'hills',
-        'sled pulls', 'up-backs', 'sled/blocks'
-    )
-""")
-
-invalid_sessions = cursor.fetchall()
-print("Invalid session types:", invalid_sessions)
+def parse_row(row: dict) -> tuple:
+    """Return typed SQL values or explain which measurement needs attention."""
+    if set(row) != set(FIELDS) or None in row.values():
+        raise ValueError("wrong number of CSV fields")
+    row = {key: value.strip() for key, value in row.items()}
+    for key, fmt in (("date", "%Y-%m-%d"), ("time", "%H:%M")):
+        if key == "time" and not row[key]:
+            continue
+        if datetime.strptime(row[key], fmt).strftime(fmt) != row[key]:
+            raise ValueError(f"{key} must use {fmt}")
+    session = row["session_type"].lower()
+    weather = row["weather"].lower()
+    if session not in SESSIONS or weather not in WEATHER:
+        raise ValueError("unrecognised session type or weather")
+    rest = session == "rest"
+    duration = number(row, "duration_min", int, 1, 1440, optional=rest)
+    rpe = number(row, "intensity_rpe", int, 1, 10, optional=True)
+    if rest and (duration is not None or rpe is not None):
+        raise ValueError("leave rest-day duration and RPE blank")
+    sleep = number(row, "sleep_hours", float, 0, 24)
+    felt = number(row, "felt_rating", int, 1, 5)
+    return row["date"], row["time"] or None, session, duration, rpe, sleep, felt, weather
 
 
-cursor.execute("""
-    SELECT session_type,
-           ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-           COUNT(intensity_rpe) AS total_sessions
-    FROM training_sessions
-    WHERE intensity_rpe IS NOT NULL
-    GROUP BY session_type
-    ORDER BY avg_rpe DESC
-""")
-
-results = cursor.fetchall()
-
-for row in results:
-    print(row)
-
-cursor.execute("""
-    SELECT sleep_hours,
-           ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-           COUNT(*) AS total_sessions
-    FROM training_sessions
-    WHERE intensity_rpe IS NOT NULL
-    GROUP BY sleep_hours
-    ORDER BY sleep_hours ASC
-""")
-
-results = cursor.fetchall()
-
-print("\nAverage RPE by sleep hours:")
-
-for row in results:
-    print(row)
-
-cursor.execute("""
-    SELECT weather,
-           ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-           COUNT(*) AS total_sessions
-    FROM training_sessions
-    WHERE intensity_rpe IS NOT NULL
-    GROUP BY weather
-    ORDER BY avg_rpe DESC
-""")
-
-results = cursor.fetchall()
-
-print("\nAverage RPE by weather:")
-
-for row in results:
-    print(row)
-
-cursor.execute("""
-    SELECT felt_rating,
-           ROUND(AVG(intensity_rpe), 2) AS avg_rpe,
-           COUNT(*) AS total_sessions
-    FROM training_sessions
-    WHERE intensity_rpe IS NOT NULL
-    GROUP BY felt_rating
-    ORDER BY felt_rating ASC
-""")
-
-results = cursor.fetchall()
-
-print("\nAverage RPE by felt rating:")
-
-for row in results:
-    print(row)
-
-conn.close()
+def sync_log(new_row=None) -> tuple[int, list[str]]:
+    """Serialize imports and additions. The CSV is the authoritative record."""
+    conn = sqlite3.connect(DATABASE)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            with LOG.open(newline="", encoding="utf-8") as file:
+                reader = csv.DictReader(file)
+                if reader.fieldnames != FIELDS:
+                    raise ValueError("unexpected CSV header")
+                rows = list(reader)
+            if new_row is not None:
+                if any(row["date"] == new_row["date"] for row in rows):
+                    raise ValueError("this daily log already has an entry for today")
+                rows.append(new_row)
+            records, warnings = [], []
+            for line, row in enumerate(rows, start=2):
+                try:
+                    record = parse_row(row)
+                except ValueError as exc:
+                    raise ValueError(f"CSV line {line}: {exc}") from exc
+                if record[2] != "rest" and record[4] is None:
+                    warnings.append(f"{record[0]}: missing training RPE; excluded from RPE comparisons")
+                records.append(record)
+            conn.execute("""CREATE TABLE IF NOT EXISTS training_sessions (
+                id INTEGER PRIMARY KEY, date TEXT NOT NULL, time TEXT,
+                session_type TEXT NOT NULL, duration_min INTEGER, intensity_rpe INTEGER,
+                sleep_hours REAL, felt_rating INTEGER, weather TEXT)""")
+            conn.execute("DELETE FROM training_sessions")
+            conn.executemany("""INSERT INTO training_sessions
+                (id,date,time,session_type,duration_min,intensity_rpe,sleep_hours,felt_rating,weather)
+                VALUES (?,?,?,?,?,?,?,?,?)""", ((i, *r) for i, r in enumerate(records, 1)))
+            if new_row is not None:
+                # Replace the CSV atomically. A fresh launch always rebuilds SQLite from it.
+                with tempfile.NamedTemporaryFile(dir=LOG.parent, delete=False) as temp:
+                    path = Path(temp.name)
+                try:
+                    with path.open("w", newline="", encoding="utf-8") as file:
+                        writer = csv.DictWriter(file, FIELDS, lineterminator="\n")
+                        writer.writeheader()
+                        writer.writerows(rows)
+                    os.replace(path, LOG)
+                finally:
+                    path.unlink(missing_ok=True)
+        return len(records), warnings
+    finally:
+        conn.close()
 
 
+if __name__ == "__main__":
+    try:
+        total, notes = sync_log()
+        print(f"Total records in database: {total}")
+        for note in notes:
+            print(note)
+        from menu import average_rpe_by_session, sleep_vs_rpe, weather_vs_rpe, felt_vs_rpe
+        for query in (average_rpe_by_session, sleep_vs_rpe, weather_vs_rpe, felt_vs_rpe):
+            query()
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        raise SystemExit(str(exc))

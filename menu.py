@@ -1,10 +1,11 @@
 
 import sqlite3
-import os
+from datetime import date
+from database import DATABASE, ROOT, SESSIONS, WEATHER, sync_log
 import subprocess
 import sys
 
-DATABASE = "sprint_data.db"
+
 
 
 # --------------------------------
@@ -19,6 +20,8 @@ def display_menu():
     print("4. Weather vs RPE")
     print("5. Felt rating vs RPE")
     print("6. View charts")
+    print("7. Filter sessions by type")
+    print("8. Add today's observation")
     print("0. Exit")
 
 
@@ -26,7 +29,7 @@ def display_menu():
 # Option 1: View All Sessions
 # --------------------------------
 
-def view_sessions():
+def view_sessions(session_type=None):
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
@@ -34,8 +37,9 @@ def view_sessions():
         SELECT date, session_type, duration_min,
                intensity_rpe, sleep_hours, felt_rating, weather
         FROM training_sessions
+        WHERE (? IS NULL OR session_type = ?)
         ORDER BY date ASC
-    """)
+    """, (session_type, session_type))
 
     sessions = cursor.fetchall()
 
@@ -189,7 +193,7 @@ def view_charts():
 
     # Run the existing analysis.py script
     subprocess.run(
-        [sys.executable, "analysis.py"],
+        [sys.executable, str(ROOT / "analysis.py")],
         check=True
     )
 
@@ -200,10 +204,39 @@ def view_charts():
 # Main Program
 # --------------------------------
 
+def add_today() -> None:
+    """Collect one observed day and save it after validation and confirmation."""
+    day = date.today().isoformat()
+    with sqlite3.connect(DATABASE) as conn:
+        if conn.execute("SELECT 1 FROM training_sessions WHERE date = ?", (day,)).fetchone():
+            print(f"An entry for {day} already exists.")
+            return
+    session = input(f"Session type ({', '.join(SESSIONS)}): ").strip().lower()
+    rest = session == "rest"
+    row = dict(date=day, session_type=session,
+               time="" if rest else input("Start time HH:MM (optional): "),
+               duration_min="" if rest else input("Duration in minutes: "),
+               intensity_rpe="" if rest else input("RPE 1-10 (blank if unrecorded): "),
+               sleep_hours=input("Sleep hours: "), felt_rating=input("Felt rating 1-5: "),
+               weather=input(f"Weather ({', '.join(WEATHER)}): "))
+    if input(f"Save {row} [y/N]? ").strip().lower() == "y":
+        try:
+            _, notes = sync_log(row)
+            print("Observation saved.")
+            for note in notes:
+                print(note)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            print(f"Could not save: {exc}")
+
+
 def main():
 
-    if not os.path.exists(DATABASE):
-        print("Database not found. Run database.py first.")
+    try:
+        _, notes = sync_log()
+        for note in notes:
+            print(note)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        print(f"Unable to load training log: {exc}")
         return
 
     while True:
@@ -231,10 +264,23 @@ def main():
             felt_vs_rpe()
 
         elif choice == "6":
-            view_charts()
+            try:
+                view_charts()
+            except subprocess.CalledProcessError:
+                print("Chart generation failed. Check the dependencies in the README.")
+
+        elif choice == "7":
+            session = input(f"Session type ({', '.join(SESSIONS)}): ").strip().lower()
+            if session in SESSIONS:
+                view_sessions(session)
+            else:
+                print("Unknown session type.")
+
+        elif choice == "8":
+            add_today()
 
         else:
-            print("Invalid choice. Please enter a number from 0 to 6.")
+            print("Invalid choice. Please enter a number from 0 to 8.")
 
 
 if __name__ == "__main__":

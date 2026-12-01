@@ -1,158 +1,60 @@
+"""Summarise rated training sessions and plot the three research questions."""
+
 import sqlite3
-import pandas as pd
+
 import matplotlib.pyplot as plt
 import numpy as np
-import os
+import pandas as pd
 
-# Create charts folder
-os.makedirs("charts", exist_ok=True)
-
-# Connect to SQLite and load data
-conn = sqlite3.connect("sprint_data.db")
-
-df = pd.read_sql_query(
-    "SELECT * FROM training_sessions",
-    conn
-)
-
-conn.close()
-
-print(df.head())
-
-# -----------------------------
-# Data Analysis
-# -----------------------------
-
-sleep_analysis = (
-    df.groupby("sleep_hours")["intensity_rpe"]
-    .mean()
-)
-
-weather_analysis = (
-    df.groupby("weather")["intensity_rpe"]
-    .mean()
-)
-
-print("\nAverage RPE by sleep hours:")
-print(sleep_analysis)
-
-print("\nAverage RPE by weather:")
-print(weather_analysis)
+from database import DATABASE, ROOT
 
 
-# -----------------------------
-# Chart 1: Sleep vs RPE
-# -----------------------------
-
-plt.figure()
-
-bars = plt.bar(
-    sleep_analysis.index.astype(str),
-    sleep_analysis.values
-)
-
-for bar in bars:
-    height = bar.get_height()
-
-    plt.text(
-        bar.get_x() + bar.get_width() / 2,
-        height + 0.1,
-        f"{height:.2f}",
-        ha="center"
-    )
-
-plt.xlabel("Sleep Hours")
-plt.ylabel("Average RPE")
-plt.title("Average Training Intensity by Sleep Duration")
-plt.ylim(0, 10)
-
-plt.savefig(
-    "charts/sleep_vs_rpe.png",
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.show()
-plt.close()
+def rpe_summary(frame: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Summarise groups with a recorded RPE and report their sample sizes."""
+    rated = frame.dropna(subset=[column, "intensity_rpe"])
+    return rated.groupby(column)["intensity_rpe"].agg(["mean", "count"])
 
 
-# -----------------------------
-# Chart 2: Weather vs RPE
-# -----------------------------
-
-plt.figure()
-
-bars = plt.bar(
-    weather_analysis.index,
-    weather_analysis.values
-)
-
-for bar in bars:
-    height = bar.get_height()
-
-    plt.text(
-        bar.get_x() + bar.get_width() / 2,
-        height + 0.1,
-        f"{height:.2f}",
-        ha="center"
-    )
-
-plt.xlabel("Weather Condition")
-plt.ylabel("Average RPE")
-plt.title("Average Training Intensity by Weather")
-plt.ylim(0, 10)
-
-plt.savefig(
-    "charts/weather_vs_rpe.png",
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.show()
-plt.close()
+def plot_means(summary, xlabel, title):
+    fig, ax = plt.subplots()
+    bars = ax.bar(summary.index.astype(str), summary["mean"], color="#347785")
+    labels = [f"{mean:.2f}\nn={count}" for mean, count in summary.itertuples(index=False)]
+    ax.bar_label(bars, labels=labels, padding=3)
+    ax.set(xlabel=xlabel, ylabel="Mean perceived exertion (1–10)", title=title, ylim=(0, 11.5))
+    return fig
 
 
-# -----------------------------
-# Chart 3: Felt Rating vs RPE
-# -----------------------------
+def plot_felt(frame: pd.DataFrame):
+    rated = frame.dropna(subset=["felt_rating", "intensity_rpe"])
+    fig, ax = plt.subplots()
+    # Offset equal ratings horizontally so coincident sessions are visible.
+    jitter = np.random.default_rng(42).uniform(-0.1, 0.1, len(rated))
+    ax.scatter(rated["felt_rating"] + jitter, rated["intensity_rpe"], alpha=0.7)
+    ax.set(xlabel="Pre-session felt rating (1–5)", ylabel="Perceived exertion (1–10)",
+           title="How a session felt before and after training", xticks=range(1, 6),
+           xlim=(0.5, 5.5), ylim=(0, 10.5))
+    return fig
 
-# Exclude sessions with missing values
-felt_data = df.dropna(
-    subset=["felt_rating", "intensity_rpe"]
-)
 
-plt.figure()
+def main() -> None:
+    with sqlite3.connect(DATABASE) as conn:
+        frame = pd.read_sql_query("SELECT * FROM training_sessions", conn)
+    charts = ROOT / "charts"
+    charts.mkdir(exist_ok=True)
+    sleep = rpe_summary(frame, "sleep_hours")
+    weather = rpe_summary(frame, "weather")
+    print("Gym sessions grouped by sleep hours")
+    print(rpe_summary(frame[frame["session_type"] == "gym"], "sleep_hours").round(2))
+    figures = {
+        "sleep_vs_rpe": plot_means(sleep, "Hours slept", "Sleep before training and perceived effort"),
+        "weather_vs_rpe": plot_means(weather, "Weather", "Weather and perceived effort"),
+        "felt_vs_rpe": plot_felt(frame),
+    }
+    for name, fig in figures.items():
+        fig.savefig(charts / f"{name}.png", dpi=180, bbox_inches="tight")
+    plt.show()
+    plt.close("all")
 
-# Add slight horizontal jitter to overlapping points
-rng = np.random.default_rng(42)
 
-x_jitter = (
-    felt_data["felt_rating"]
-    + rng.uniform(-0.1, 0.1, len(felt_data))
-)
-
-plt.scatter(
-    x_jitter,
-    felt_data["intensity_rpe"],
-    alpha=0.7,
-    s=80
-)
-
-plt.xlabel("Pre-Training Felt Rating (1-5)")
-plt.ylabel("Training Intensity (RPE)")
-plt.title("Pre-Training Felt Rating vs Actual RPE")
-
-plt.xticks([1, 2, 3, 4, 5])
-plt.xlim(0.5, 5.5)
-plt.ylim(0, 10)
-
-plt.savefig(
-    "charts/felt_vs_rpe.png",
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.show()
-plt.close()
-
-print("\nAll three charts saved successfully!")
+if __name__ == "__main__":
+    main()
