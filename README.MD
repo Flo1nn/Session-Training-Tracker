@@ -23,16 +23,18 @@ I'm training towards running sub-11 seconds in the 100m and preparing for the in
 
 ## Instructions for use
 
-From the repository folder, create an environment and start the menu.
+From the repository folder, create an environment and open the desktop app.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python menu.py
+python main.py
 ```
 
-Choose **1** to see all days, **2–5** to compare group averages, **6** to generate charts, **7** to filter by session type or **8** to record today's observation. Option **0** exits. On a headless machine, use `MPLBACKEND=Agg python menu.py` to save the charts to disk.
+The desktop app opens on **Training log**. Filter by session type, then select **Charts** to compare sleep, weather and pre-session feeling. Each chart has its own tab. **Add observation** saves one observed day to the CSV and refreshes the log and charts. Rest days disable the training-only fields. The desktop app uses Tkinter and requires a graphical display. Run `python -m tkinter` to check your Python installation can open a Tk window.
+
+For the terminal interface, run `python menu.py`. Choose **1** to see all days, **2–5** to compare group averages, **6** to generate charts, **7** to filter by session type or **8** to record today's observation. Option **0** exits. On a headless machine, use `MPLBACKEND=Agg python menu.py` to save the charts to disk.
 
 ![Sprint Training Analyser menu and blocks filter results](images/menu-example.png)
 
@@ -69,6 +71,7 @@ The CSV has one dated row for every day in the period. Its visible GitHub update
 | data/sprint_log.csv | Source observations |
 | database.py | CSV validation, SQLite loading and persistence |
 | sprint_data.db | Queryable SQLite copy of the log |
+| main.py | Desktop app with a filterable log, chart tabs and daily entry form |
 | menu.py | Interactive exploration and daily entry |
 | analysis.py | Grouped pandas analysis and matplotlib figures |
 | charts/ | Three generated figures |

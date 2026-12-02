@@ -15,8 +15,8 @@ def rpe_summary(frame: pd.DataFrame, column: str) -> pd.DataFrame:
     return rated.groupby(column)["intensity_rpe"].agg(["mean", "count"])
 
 
-def plot_means(summary, xlabel, title):
-    fig, ax = plt.subplots()
+def plot_means(summary, xlabel, title, fig):
+    ax = fig.subplots()
     bars = ax.bar(summary.index.astype(str), summary["mean"], color="#347785")
     labels = [f"{mean:.2f}\nn={count}" for mean, count in summary.itertuples(index=False)]
     ax.bar_label(bars, labels=labels, padding=3)
@@ -24,9 +24,9 @@ def plot_means(summary, xlabel, title):
     return fig
 
 
-def plot_felt(frame: pd.DataFrame):
+def plot_felt(frame: pd.DataFrame, fig):
     rated = frame.dropna(subset=["felt_rating", "intensity_rpe"])
-    fig, ax = plt.subplots()
+    ax = fig.subplots()
     # Offset equal ratings horizontally so coincident sessions are visible.
     jitter = np.random.default_rng(42).uniform(-0.1, 0.1, len(rated))
     ax.scatter(rated["felt_rating"] + jitter, rated["intensity_rpe"], alpha=0.7)
@@ -36,21 +36,25 @@ def plot_felt(frame: pd.DataFrame):
     return fig
 
 
+def build_figures(frame, make_figure):
+    """Build the same three plots for the desktop window and terminal menu."""
+    sleep = rpe_summary(frame, "sleep_hours")
+    weather = rpe_summary(frame, "weather")
+    return {
+        "sleep_vs_rpe": plot_means(sleep, "Hours slept", "Sleep before training and perceived effort", make_figure()),
+        "weather_vs_rpe": plot_means(weather, "Weather", "Weather and perceived effort", make_figure()),
+        "felt_vs_rpe": plot_felt(frame, make_figure()),
+    }
+
+
 def show_charts(conn) -> None:
-    """Load the sessions into pandas and chart the three research questions."""
     frame = pd.read_sql_query("SELECT * FROM training_sessions", conn)
     charts = ROOT / "charts"
     charts.mkdir(exist_ok=True)
-    sleep = rpe_summary(frame, "sleep_hours")
-    weather = rpe_summary(frame, "weather")
-    print("Gym sessions grouped by sleep hours")
     gym = frame[frame["session_type"] == "gym"]
+    print("Gym sessions grouped by sleep hours")
     print(rpe_summary(gym, "sleep_hours").round(2))
-    figures = {
-        "sleep_vs_rpe": plot_means(sleep, "Hours slept", "Sleep before training and perceived effort"),
-        "weather_vs_rpe": plot_means(weather, "Weather", "Weather and perceived effort"),
-        "felt_vs_rpe": plot_felt(frame),
-    }
+    figures = build_figures(frame, plt.figure)
     for name, fig in figures.items():
         fig.savefig(charts / f"{name}.png", dpi=180, bbox_inches="tight")
     plt.show()
