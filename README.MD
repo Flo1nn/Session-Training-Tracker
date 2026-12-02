@@ -62,6 +62,8 @@ The 1 December pre-race gym session lasted 30 minutes and had an RPE of 1. It is
 
 ## Collection record and limitations
 
+I used my daily notes to record how much sleep I got the night before. On training days, I rated how I felt on a scale of 1–5 during my commute, about an hour before training. After the session, I rated how hard it felt on the 1–10 RPE scale. This gave me two ratings to compare for each session where I recorded both.
+
 The CSV has one dated row for every day in the period. Its visible GitHub updates occurred on 1, 16, 23 and 24 November and 1 December. Those dates establish when batches reached the repository. The log preserves the missing gym RPE and the distinction between rest and training. A comparison of perceived effort across one athlete's training month cannot establish causation.
 
 ## Training sessions
