@@ -60,6 +60,10 @@ The 1 December pre-race gym session lasted 30 minutes and had an RPE of 1. It is
 
 [Weather comparison](charts/weather_vs_rpe.png) · [Pre-session feeling and RPE](charts/felt_vs_rpe.png)
 
+## What I learned
+
+I noticed that training generally felt easier after a longer night's sleep. After eight hours, I rated my sessions 6.17 out of 10 for effort on average, compared with 7.67 after seven hours. The type of workout also mattered, especially the light gym session before my race. Seeing that pattern made me want to be more consistent with my sleep so I can feel better in training and give myself a better chance of performing well.
+
 ## Collection record and limitations
 
 I used my daily notes to record how much sleep I got the night before. On training days, I rated how I felt on a scale of 1–5 during my commute, about an hour before training. After the session, I rated how hard it felt on the 1–10 RPE scale. This gave me two ratings to compare for each session where I recorded both.
