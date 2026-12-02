@@ -64,6 +64,16 @@ The 1 December pre-race gym session lasted 30 minutes and had an RPE of 1. It is
 
 The CSV has one dated row for every day in the period. Its visible GitHub updates occurred on 1, 16, 23 and 24 November and 1 December. Those dates establish when batches reached the repository. The log preserves the missing gym RPE and the distinction between rest and training. A comparison of perceived effort across one athlete's training month cannot establish causation.
 
+## Training sessions
+
+![Athlete accelerating with a sled on an indoor track](images/2026-11-23-sled-start.jpg)
+
+**23 November 2026** — Sled acceleration during the session logged as `sled/blocks`.
+
+![Athletes accelerating from their starts on an indoor track](images/2026-11-30-block-starts.jpg)
+
+**30 November 2026** — Indoor starts during the session logged as `blocks`.
+
 ## Project files and references
 
 | File | Purpose |
